@@ -68,13 +68,20 @@ int main()
 			return 0;
 		}
 		char* path = strtok(NULL, " ");
-		printf("%s", path);
-		if (!strcmp(path, "/") == 0) {
-			char* response = "HTTP/1.1 404 Not Found\r\n\r\n";
+		if (strcmp(path, "/") == 0) {
+			char* response = "HTTP/1.1 200 OK\r\n\r\n";
 		    send(client_fd, response, strlen(response), 0);
 			return 0;
+		} else if (strncmp(path, "/echo/", 6) == 0) {
+			char* string_to_return = &path[6];
+			size_t length_of_string = strlen(string_to_return);
+			char buffer[1024];
+			sprintf(buffer, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %zu\r\n\r\n%s", length_of_string, string_to_return);
+			printf("%s", buffer);
+			send(client_fd, buffer, strlen(buffer), 0);
+			return 0;
 		}
-		char* response = "HTTP/1.1 200 OK\r\n\r\n";
+		char* response = "HTTP/1.1 404 Not Found\r\n\r\n";
 		send(client_fd, response, strlen(response), 0);
 	}
 	close(server_fd);
