@@ -59,30 +59,54 @@ int main()
 	printf("Waiting for a client to connect...\n");
 	client_addr_len = sizeof(client_addr);
 	int client_fd = accept(server_fd, (struct sockaddr *)&client_addr, &client_addr_len);
-	if (client_fd > 0) {
-		char buffer[1024];
-		recv(client_fd, buffer, sizeof(buffer), 0);
-		char* p_tok = strtok(buffer, " ");
-		printf("%s", p_tok);
-		if (!strcmp(p_tok, "GET") == 0) {
-			return 0;
-		}
-		char* path = strtok(NULL, " ");
-		if (strcmp(path, "/") == 0) {
-			char* response = "HTTP/1.1 200 OK\r\n\r\n";
-		    send(client_fd, response, strlen(response), 0);
-			return 0;
-		} else if (strncmp(path, "/echo/", 6) == 0) {
-			char* string_to_return = &path[6];
-			size_t length_of_string = strlen(string_to_return);
+	while (1)
+	{
+		if (client_fd > 0)
+		{
 			char buffer[1024];
-			sprintf(buffer, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %zu\r\n\r\n%s", length_of_string, string_to_return);
-			printf("%s", buffer);
-			send(client_fd, buffer, strlen(buffer), 0);
-			return 0;
+			recv(client_fd, buffer, sizeof(buffer), 0);
+			char *bufferCpy = strdup(buffer);
+			char *p_tok = strtok(bufferCpy, " ");
+			if (!strcmp(p_tok, "GET") == 0)
+			{
+				return 0;
+			}
+			char *path = strtok(NULL, " ");
+			if (strcmp(path, "/") == 0)
+			{
+				char *response = "HTTP/1.1 200 OK\r\n\r\n";
+				send(client_fd, response, strlen(response), 0);
+				return 0;
+			}
+			else if (strncmp(path, "/echo/", 6) == 0)
+			{
+				char *string_to_return = &path[6];
+				size_t length_of_string = strlen(string_to_return);
+				char response[1024];
+				sprintf(response, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %zu\r\n\r\n%s", length_of_string, string_to_return);
+				printf("%s", response);
+				send(client_fd, response, strlen(response), 0);
+				return 0;
+			}
+			else if (strncmp(path, "/user-agent", 10) == 0)
+			{
+				char *p_buff = strtok(buffer, "\r\n");
+				strtok(NULL, "\r\n");
+				char *userAgentHeader = strtok(NULL, "\r\n");
+				char *userAgent = strstr(userAgentHeader, "User-Agent: ");
+				if (userAgent != NULL)
+				{
+					userAgent += strlen("User-Agent: ");
+					size_t length_agent = strlen(userAgent);
+					char uaBuffer[1024];
+					sprintf(uaBuffer, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %zu\r\n\r\n%s", length_agent, userAgent);
+					send(client_fd, uaBuffer, strlen(uaBuffer), 0);
+					return 0;
+				}
+			}
+			char *response = "HTTP/1.1 404 Not Found\r\n\r\n";
+			send(client_fd, response, strlen(response), 0);
 		}
-		char* response = "HTTP/1.1 404 Not Found\r\n\r\n";
-		send(client_fd, response, strlen(response), 0);
 	}
 	close(server_fd);
 
