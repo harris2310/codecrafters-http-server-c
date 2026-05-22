@@ -59,8 +59,12 @@ int main()
 	printf("Waiting for a client to connect...\n");
 	client_addr_len = sizeof(client_addr);
 
-	accept(server_fd, (struct sockaddr *)&client_addr, &client_addr_len);
-	printf("Client connected\n");
+	int client_fd = accept(server_fd, (struct sockaddr *)&client_addr, &client_addr_len);
+	if (client_fd > 0) {
+		char* response = "HTTP/1.1 200 OK\r\n\r\n";
+		printf("Client connected\n");
+		send(client_fd, response, strlen(response), 0);
+	}
 
 	close(server_fd);
 
