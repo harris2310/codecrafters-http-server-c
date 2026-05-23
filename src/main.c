@@ -168,7 +168,7 @@ void *http_handler(void *args)
 			sprintf(headersBuffer, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %d\r\n\r\n", strlen(fileBuffer));
 			write(client_fd, headersBuffer, strlen(headersBuffer));
 			write(client_fd, fileBuffer, strlen(fileBuffer));
-			pthread_exit(0);
+			pthread_exit(0); //
 		}
 		char *response = "HTTP/1.1 404 Not Found\r\n\r\n";
 		send(client_fd, response, strlen(response), 0);
