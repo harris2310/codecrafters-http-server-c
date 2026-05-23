@@ -106,7 +106,6 @@ void *http_handler(void *args)
 	struct Thread_Data *t = args;
 	int client_fd = t->client;
 	char *directory = t->directory_name;
-	printf("%s", directory);
 	if (client_fd > 0)
 	{
 		char buffer[1024];
@@ -144,23 +143,32 @@ void *http_handler(void *args)
 			{
 				userAgent += strlen("User-Agent: ");
 				size_t length_agent = strlen(userAgent);
-				char uaBuffer[1024];
-				sprintf(uaBuffer, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %zu\r\n\r\n%s", length_agent, userAgent);
-				send(client_fd, uaBuffer, strlen(uaBuffer), 0);
+				char ua_buffer[1024];
+				sprintf(ua_buffer, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %zu\r\n\r\n%s", length_agent, userAgent);
+				send(client_fd, ua_buffer, strlen(ua_buffer), 0);
 				pthread_exit(0);
 			}
 		}
 		else if (strncmp(path, "/files/", 7) == 0)
 		{
-			char *file_name = path + 7;
-			FILE *file = fopen(file_name, "r");
+			char *file_name = path + 6;
+			char *complete_file_name = strcat(directory, file_name);
+			FILE *file = fopen(complete_file_name, "r");
 			if (file == NULL)
 			{
 				char *response = "HTTP/1.1 404 Not Found\r\n\r\n";
 				send(client_fd, response, strlen(response), 0);
 				pthread_exit(0);
 			}
-			// sprintf("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %d\r\n\r\n%");
+			char headersBuffer[1024];
+			char fileBuffer[4096];
+			while (fgets(fileBuffer, 100, file))
+			{
+			}
+			sprintf(headersBuffer, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %d\r\n\r\n", strlen(fileBuffer));
+			write(client_fd, headersBuffer, strlen(headersBuffer));
+			write(client_fd, fileBuffer, strlen(fileBuffer));
+			pthread_exit(0);
 		}
 		char *response = "HTTP/1.1 404 Not Found\r\n\r\n";
 		send(client_fd, response, strlen(response), 0);
