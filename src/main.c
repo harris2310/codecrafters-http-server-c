@@ -19,6 +19,82 @@ struct Thread_Data
 	char *directory_name;
 };
 
+typedef struct
+{
+	char method[8];
+	char path[256];
+	char http_version[16];
+
+	char user_agent[256];
+	char accept_encoding[256];
+
+	char *body;
+	size_t content_length;
+
+} HttpRequest;
+
+bool parse_request(char *buffer, HttpRequest *req)
+{
+	memset(req, 0, sizeof(HttpRequest));
+
+	// Find body
+	char *body = strstr(buffer, "\r\n\r\n");
+
+	if (body != NULL)
+	{
+		body += 4;
+		req->body = body;
+	}
+
+	// Parse request line
+	char *line = strtok(buffer, "\r\n");
+
+	if (line == NULL)
+	{
+		return false;
+	}
+
+	sscanf(
+		line,
+		"%7s %255s %15s",
+		req->method,
+		req->path,
+		req->http_version);
+
+	// Parse headers
+	while ((line = strtok(NULL, "\r\n")) != NULL)
+	{
+		// Empty line = end of headers
+		if (strlen(line) == 0)
+		{
+			break;
+		}
+
+		if (strncmp(line, "User-Agent: ", 12) == 0)
+		{
+			strncpy(
+				req->user_agent,
+				line + 12,
+				sizeof(req->user_agent) - 1);
+		}
+
+		else if (strncmp(line, "Accept-Encoding: ", 17) == 0)
+		{
+			strncpy(
+				req->accept_encoding,
+				line + 17,
+				sizeof(req->accept_encoding) - 1);
+		}
+
+		else if (strncmp(line, "Content-Length: ", 16) == 0)
+		{
+			req->content_length = atoi(line + 16);
+		}
+	}
+
+	return true;
+}
+
 void trim(char *s)
 {
 
@@ -142,36 +218,33 @@ void *http_handler(void *args)
 			close(client_fd);
 			pthread_exit(0);
 		}
-
 		buffer[received] = '\0';
-		char *bufferCpy = strdup(buffer);
-		char *p_tok = strtok(bufferCpy, " ");
-		if (strcmp(p_tok, "GET") == 0)
-		{
+		HttpRequest req;
 
-			char *path = strtok(NULL, " ");
-			if (strcmp(path, "/") == 0)
+		if (!parse_request(buffer, &req))
+		{
+			close(client_fd);
+			pthread_exit(0);
+		}
+		if (strcmp(req.method, "GET") == 0)
+		{
+			if (strcmp(req.path, "/") == 0)
 			{
 				char *response = "HTTP/1.1 200 OK\r\n\r\n";
 				send(client_fd, response, strlen(response), 0);
 				close(client_fd);
 				pthread_exit(0);
 			}
-			else if (strncmp(path, "/echo/", 6) == 0)
+			else if (strncmp(req.path, "/echo/", 6) == 0)
 			{
 				char *encodingRow = strstr(buffer, "Accept-Encoding: ");
-				char *encoding = NULL;
-				if (encodingRow != NULL)
-				{
-					encoding = encodingRow + strlen("Accept-Encoding: ");
-				}
-				char *string_to_return = &path[6];
+				char *string_to_return = &req.path[6];
 				size_t length_of_string = strlen(string_to_return);
 				char response[4096];
 				size_t response_ptr = 0;
 				int written = sprintf(response, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %zu", length_of_string);
 				response_ptr += written;
-				if (encoding && strstr(encoding, "gzip"))
+				if (req.accept_encoding && strstr(req.accept_encoding, "gzip"))
 				{
 					int gzip_written = snprintf(response + response_ptr, sizeof(response) - response_ptr, "\r\nContent-Encoding: gzip");
 					response_ptr += gzip_written;
@@ -180,26 +253,21 @@ void *http_handler(void *args)
 				printf("%s", response);
 				send(client_fd, response, strlen(response), 0);
 			}
-			else if (strncmp(path, "/user-agent", 10) == 0)
+			else if (strncmp(req.path, "/user-agent", 10) == 0)
 			{
-				char *p_buff = strtok(buffer, "\r\n");
-				strtok(NULL, "\r\n");
-				char *userAgentHeader = strtok(NULL, "\r\n");
-				char *userAgent = strstr(userAgentHeader, "User-Agent: ");
-				if (userAgent != NULL)
+				if (req.user_agent != NULL)
 				{
-					userAgent += strlen("User-Agent: ");
-					size_t length_agent = strlen(userAgent);
-					char ua_buffer[1024];
-					sprintf(ua_buffer, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %zu\r\n\r\n%s", length_agent, userAgent);
+					printf("%s", req.user_agent);
+					char ua_buffer[4096];
+					sprintf(ua_buffer, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %zu\r\n\r\n%s", strlen(req.user_agent), req.user_agent);
 					send(client_fd, ua_buffer, strlen(ua_buffer), 0);
 					close(client_fd);
 					pthread_exit(0);
 				}
 			}
-			else if (strncmp(path, "/files/", 7) == 0)
+			else if (strncmp(req.path, "/files", 6) == 0)
 			{
-				char *file_name = path + 6;
+				char *file_name = req.path + 6;
 				char complete_file_name[1024];
 
 				snprintf(
@@ -226,12 +294,11 @@ void *http_handler(void *args)
 			char *response = "HTTP/1.1 404 Not Found\r\n\r\n";
 			send(client_fd, response, strlen(response), 0);
 		}
-		else if (strcmp(p_tok, "POST") == 0)
+		else if (strcmp(req.method, "POST") == 0)
 		{
-			char *path = strtok(NULL, " ");
-			if (strncmp(path, "/files/", 7) == 0)
+			if (strncmp(req.path, "/files/", 7) == 0)
 			{
-				char *file_name = path + 6;
+				char *file_name = req.path + 6;
 				char complete_file_name[1024];
 				snprintf(
 					complete_file_name,
@@ -239,13 +306,12 @@ void *http_handler(void *args)
 					"%s/%s",
 					directory,
 					file_name);
-				char *body_buff = strstr(buffer, "\r\n\r\n");
-				if (body_buff)
+
+				if (req.body)
 				{
-					body_buff += 4;
 					FILE *fptr;
 					fptr = fopen(complete_file_name, "w");
-					fprintf(fptr, "%s", body_buff);
+					fprintf(fptr, "%s", req.body);
 					fclose(fptr);
 					char response_buffer[2048];
 					char final_response[4096];
@@ -253,8 +319,8 @@ void *http_handler(void *args)
 						final_response,
 						sizeof(final_response),
 						"HTTP/1.1 201 Created\r\n\r\n",
-						strlen(body_buff),
-						body_buff);
+						strlen(req.body),
+						req.body);
 
 					send(client_fd, final_response, response_len, 0);
 				}
