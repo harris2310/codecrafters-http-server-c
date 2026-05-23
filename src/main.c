@@ -192,21 +192,27 @@ void *http_handler(void *args)
 					"%s/%s",
 					directory,
 					file_name);
-				char *init_buff = strtok(buffer, "\r\n");
-				for (int i = 0; i < 5; i += 1)
+				char *body_buff = strstr(buffer, "\r\n\r\n");
+				if (body_buff)
 				{
-					strtok(NULL, "\r\n");
+					body_buff += 4;
+					FILE *fptr;
+					fptr = fopen(complete_file_name, "w");
+					fprintf(fptr, "%s", body_buff);
+					fclose(fptr);
+					char response_buffer[2048];
+					char final_response[4096];
+					int response_len = snprintf(
+						final_response,
+						sizeof(final_response),
+						"HTTP/1.1 201 Created\r\n\r\n",
+						strlen(body_buff),
+						body_buff);
+
+					send(client_fd, final_response, response_len, 0);
+					close(client_fd);
+					pthread_exit(0);
 				}
-				char *body_buff = strtok(NULL, "\r\n");
-				FILE *fptr;
-				fptr = fopen(complete_file_name, "w");
-				fprintf(fptr, "%s", body_buff);
-				fclose(fptr);
-				char response_buffer[2048];
-				sprintf(response_buffer, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %d\r\n\r\n", strlen(body_buff));
-				write(client_fd, response_buffer, strlen(response_buffer));
-				write(client_fd, body_buff, strlen(body_buff));
-				pthread_exit(0);
 			}
 		}
 	}
