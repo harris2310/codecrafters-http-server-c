@@ -6,11 +6,18 @@
 #include <netinet/in.h>
 #include <string.h>
 #include <errno.h>
+#include <stdbool.h>
 #include <unistd.h>
 
 void *http_handler(void *args);
 
-int main()
+struct Thread_Data
+{
+	int client;
+	char *directory_name;
+};
+
+int main(int argc, char *argv[])
 {
 	// Disable output buffering
 	setbuf(stdout, NULL);
@@ -30,6 +37,23 @@ int main()
 	{
 		printf("Socket creation failed: %s...\n", strerror(errno));
 		return 1;
+	}
+	char *directory;
+	bool nextIsDir = false;
+	if (argc > 0)
+	{
+		for (char **pargv = argv; *pargv != argv[argc]; pargv++)
+		{
+			if (nextIsDir == true)
+			{
+				directory = *pargv;
+				break;
+			}
+			if (strcmp(*pargv, "--directory") == 0)
+			{
+				nextIsDir = true;
+			}
+		}
 	}
 
 	// Since the tester restarts your program quite often, setting SO_REUSEADDR
@@ -65,7 +89,11 @@ int main()
 	while (1)
 	{
 		int client_fd = accept(server_fd, (struct sockaddr *)&client_addr, &client_addr_len);
-		pthread_create(&tid, NULL, http_handler, (void *)client_fd);
+		struct Thread_Data request_data =
+			{
+				client_fd,
+				directory};
+		pthread_create(&tid, NULL, http_handler, &request_data);
 	}
 	close(server_fd);
 
@@ -74,8 +102,11 @@ int main()
 
 void *http_handler(void *args)
 {
-	int client_fd = (int)args;
 
+	struct Thread_Data *t = args;
+	int client_fd = t->client;
+	char *directory = t->directory_name;
+	printf("%s", directory);
 	if (client_fd > 0)
 	{
 		char buffer[1024];
@@ -119,7 +150,20 @@ void *http_handler(void *args)
 				pthread_exit(0);
 			}
 		}
+		else if (strncmp(path, "/files/", 7) == 0)
+		{
+			char *file_name = path + 7;
+			FILE *file = fopen(file_name, "r");
+			if (file == NULL)
+			{
+				char *response = "HTTP/1.1 404 Not Found\r\n\r\n";
+				send(client_fd, response, strlen(response), 0);
+				pthread_exit(0);
+			}
+			// sprintf("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %d\r\n\r\n%");
+		}
 		char *response = "HTTP/1.1 404 Not Found\r\n\r\n";
 		send(client_fd, response, strlen(response), 0);
 	}
+	// free(t);
 }
