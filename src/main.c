@@ -185,7 +185,13 @@ void *http_handler(void *args)
 			if (strncmp(path, "/files/", 7) == 0)
 			{
 				char *file_name = path + 6;
-				char *complete_file_name = strcat(directory, file_name);
+				char complete_file_name[1024];
+				snprintf(
+					complete_file_name,
+					sizeof(complete_file_name),
+					"%s/%s",
+					directory,
+					file_name);
 				char *init_buff = strtok(buffer, "\r\n");
 				for (int i = 0; i < 5; i += 1)
 				{
