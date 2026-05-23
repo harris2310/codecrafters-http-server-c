@@ -6,8 +6,10 @@
 #include <netinet/in.h>
 #include <string.h>
 #include <errno.h>
+#include <sys/stat.h>
 #include <stdbool.h>
 #include <unistd.h>
+#include <dirent.h>
 
 void *http_handler(void *args);
 
@@ -106,6 +108,11 @@ void *http_handler(void *args)
 	struct Thread_Data *t = args;
 	int client_fd = t->client;
 	char *directory = t->directory_name;
+	DIR *dir = opendir(directory);
+	if (dir == NULL)
+	{
+		mkdir(directory, 0755);
+	}
 	if (client_fd > 0)
 	{
 		char buffer[1024];
@@ -186,7 +193,7 @@ void *http_handler(void *args)
 				}
 				char *body_buff = strtok(NULL, "\r\n");
 				FILE *fptr;
-				fptr = fopen(complete_file_name, "w+");
+				fptr = fopen(complete_file_name, "w");
 				fprintf(fptr, "%s", body_buff);
 				fclose(fptr);
 				char response_buffer[2048];
