@@ -19,6 +19,22 @@ struct Thread_Data
 	char *directory_name;
 };
 
+void trim(char *s)
+{
+
+	// Two pointers initially at the beginning
+	int i = 0, j = 0;
+
+	// Skip leading spaces
+	while (s[i] == ' ')
+		i++;
+
+	// Shift the characters of string to remove
+	// leading spaces
+	while (s[j++] = s[i++])
+		;
+}
+
 int main(int argc, char *argv[])
 {
 	// Disable output buffering
@@ -91,11 +107,14 @@ int main(int argc, char *argv[])
 	while (1)
 	{
 		int client_fd = accept(server_fd, (struct sockaddr *)&client_addr, &client_addr_len);
-		struct Thread_Data request_data =
-			{
-				client_fd,
-				directory};
-		pthread_create(&tid, NULL, http_handler, &request_data);
+
+		struct Thread_Data *request_data = malloc(sizeof(struct Thread_Data));
+
+		request_data->client = client_fd;
+		request_data->directory_name = directory;
+
+		pthread_create(&tid, NULL, http_handler, request_data);
+		pthread_detach(tid);
 	}
 	close(server_fd);
 
@@ -116,7 +135,15 @@ void *http_handler(void *args)
 	if (client_fd > 0)
 	{
 		char buffer[1024];
-		recv(client_fd, buffer, sizeof(buffer), 0);
+		ssize_t received = recv(client_fd, buffer, sizeof(buffer) - 1, 0);
+
+		if (received <= 0)
+		{
+			close(client_fd);
+			pthread_exit(0);
+		}
+
+		buffer[received] = '\0';
 		char *bufferCpy = strdup(buffer);
 		char *p_tok = strtok(bufferCpy, " ");
 		if (strcmp(p_tok, "GET") == 0)
@@ -127,17 +154,31 @@ void *http_handler(void *args)
 			{
 				char *response = "HTTP/1.1 200 OK\r\n\r\n";
 				send(client_fd, response, strlen(response), 0);
+				close(client_fd);
 				pthread_exit(0);
 			}
 			else if (strncmp(path, "/echo/", 6) == 0)
 			{
+				char *encodingRow = strstr(buffer, "Accept-Encoding: ");
+				char *encoding = NULL;
+				if (encodingRow != NULL)
+				{
+					encoding = encodingRow + strlen("Accept-Encoding: ");
+				}
 				char *string_to_return = &path[6];
 				size_t length_of_string = strlen(string_to_return);
-				char response[1024];
-				sprintf(response, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %zu\r\n\r\n%s", length_of_string, string_to_return);
+				char response[4096];
+				size_t response_ptr = 0;
+				int written = sprintf(response, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %zu", length_of_string);
+				response_ptr += written;
+				if (encoding && strstr(encoding, "gzip"))
+				{
+					int gzip_written = snprintf(response + response_ptr, sizeof(response) - response_ptr, "\r\nContent-Encoding: gzip");
+					response_ptr += gzip_written;
+				}
+				int response_body = snprintf(response + response_ptr, sizeof(response) - response_ptr, "\r\n\r\n%s", string_to_return);
 				printf("%s", response);
 				send(client_fd, response, strlen(response), 0);
-				pthread_exit(0);
 			}
 			else if (strncmp(path, "/user-agent", 10) == 0)
 			{
@@ -152,29 +193,35 @@ void *http_handler(void *args)
 					char ua_buffer[1024];
 					sprintf(ua_buffer, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %zu\r\n\r\n%s", length_agent, userAgent);
 					send(client_fd, ua_buffer, strlen(ua_buffer), 0);
+					close(client_fd);
 					pthread_exit(0);
 				}
 			}
 			else if (strncmp(path, "/files/", 7) == 0)
 			{
 				char *file_name = path + 6;
-				char *complete_file_name = strcat(directory, file_name);
+				char complete_file_name[1024];
+
+				snprintf(
+					complete_file_name,
+					sizeof(complete_file_name),
+					"%s/%s",
+					directory,
+					file_name);
 				FILE *file = fopen(complete_file_name, "r");
 				if (file == NULL)
 				{
 					char *response = "HTTP/1.1 404 Not Found\r\n\r\n";
 					send(client_fd, response, strlen(response), 0);
+					close(client_fd);
 					pthread_exit(0);
 				}
 				char headersBuffer[1024];
 				char fileBuffer[4096];
-				while (fgets(fileBuffer, 100, file))
-				{
-				}
+				size_t bytes_read = fread(fileBuffer, 1, sizeof(fileBuffer), file);
 				sprintf(headersBuffer, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %d\r\n\r\n", strlen(fileBuffer));
 				write(client_fd, headersBuffer, strlen(headersBuffer));
 				write(client_fd, fileBuffer, strlen(fileBuffer));
-				pthread_exit(0); //
 			}
 			char *response = "HTTP/1.1 404 Not Found\r\n\r\n";
 			send(client_fd, response, strlen(response), 0);
@@ -210,10 +257,10 @@ void *http_handler(void *args)
 						body_buff);
 
 					send(client_fd, final_response, response_len, 0);
-					close(client_fd);
-					pthread_exit(0);
 				}
 			}
 		}
+		close(client_fd);
+		pthread_exit(0);
 	}
 }
