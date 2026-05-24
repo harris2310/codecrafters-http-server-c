@@ -306,7 +306,7 @@ void *http_handler(void *args)
 
 					// Input data
 					strm.next_in = (Bytef *)string_to_return;
-					strm.avail_in = strlen(string_to_return) + 1;
+					strm.avail_in = strlen(string_to_return);
 
 					// Output buffer
 					unsigned char out[2048];
