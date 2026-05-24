@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <netinet/ip.h>
+#include <zlib.h>
 #include <pthread.h>
 #include <netinet/in.h>
 #include <string.h>
@@ -10,6 +11,42 @@
 #include <stdbool.h>
 #include <unistd.h>
 #include <dirent.h>
+#include <ctype.h>
+
+void hexdump(const void *data, size_t size)
+{
+	const unsigned char *p = data;
+
+	for (size_t i = 0; i < size; i += 16)
+	{
+
+		/* offset */
+		printf("%08zx  ", i);
+
+		/* hex bytes */
+		for (size_t j = 0; j < 16; j++)
+		{
+			if (i + j < size)
+				printf("%02x ", p[i + j]);
+			else
+				printf("   ");
+
+			if (j == 7)
+				printf(" ");
+		}
+
+		printf(" |");
+
+		/* ascii */
+		for (size_t j = 0; j < 16 && i + j < size; j++)
+		{
+			unsigned char c = p[i + j];
+			printf("%c", isprint(c) ? c : '.');
+		}
+
+		printf("|\n");
+	}
+}
 
 void *http_handler(void *args);
 
@@ -248,10 +285,58 @@ void *http_handler(void *args)
 				{
 					int gzip_written = snprintf(response + response_ptr, sizeof(response) - response_ptr, "\r\nContent-Encoding: gzip");
 					response_ptr += gzip_written;
+					z_stream strm;
+
+					memset(&strm, 0, sizeof(strm));
+
+					// Initialize compressor
+					if (deflateInit2(
+							&strm,
+							Z_DEFAULT_COMPRESSION,
+							Z_DEFLATED,
+							15 + 16, // gzip format
+							8,
+							Z_DEFAULT_STRATEGY) != Z_OK)
+					{
+						printf("deflateInit failed\n");
+						close(client_fd);
+						pthread_exit(0);
+					}
+
+					// Input data
+					strm.next_in = (Bytef *)string_to_return;
+					strm.avail_in = strlen(string_to_return) + 1;
+
+					// Output buffer
+					unsigned char out[2048];
+
+					strm.next_out = out;
+					strm.avail_out = sizeof(out);
+
+					// Compress
+					int result = deflate(&strm, Z_FINISH);
+
+					if (result != Z_STREAM_END)
+					{
+						printf("deflate failed: %d\n", strm);
+						deflateEnd(&strm);
+						close(client_fd);
+						pthread_exit(0);
+					}
+
+					size_t compressed_size = strm.total_out;
+
+					hexdump(out, sizeof(compressed_size));
+					int response_body = snprintf(response + response_ptr, sizeof(response) - response_ptr, "\r\n\r\n");
+					write(client_fd, response, strlen(response));
+					write(client_fd, out, compressed_size);
 				}
-				int response_body = snprintf(response + response_ptr, sizeof(response) - response_ptr, "\r\n\r\n%s", string_to_return);
-				printf("%s", response);
-				send(client_fd, response, strlen(response), 0);
+				else
+				{
+					int response_body = snprintf(response + response_ptr, sizeof(response) - response_ptr, "\r\n\r\n%s", string_to_return);
+					printf("%s", response);
+					send(client_fd, response, strlen(response), 0);
+				}
 			}
 			else if (strncmp(req.path, "/user-agent", 10) == 0)
 			{
