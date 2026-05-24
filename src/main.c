@@ -279,10 +279,11 @@ void *http_handler(void *args)
 				size_t length_of_string = strlen(string_to_return);
 				char response[4096];
 				size_t response_ptr = 0;
-				int written = sprintf(response, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %zu", length_of_string);
-				response_ptr += written;
+
 				if (req.accept_encoding && strstr(req.accept_encoding, "gzip"))
 				{
+					int written = sprintf(response, "HTTP/1.1 200 OK\r\nContent-Type: text/plain");
+					response_ptr += written;
 					int gzip_written = snprintf(response + response_ptr, sizeof(response) - response_ptr, "\r\nContent-Encoding: gzip");
 					response_ptr += gzip_written;
 					z_stream strm;
@@ -326,13 +327,15 @@ void *http_handler(void *args)
 
 					size_t compressed_size = strm.total_out;
 
-					hexdump(out, sizeof(compressed_size));
-					int response_body = snprintf(response + response_ptr, sizeof(response) - response_ptr, "\r\n\r\n");
+					hexdump(out, compressed_size);
+					int response_body = snprintf(response + response_ptr, sizeof(response) - response_ptr, "\r\nContent-Length: %d\r\n\r\n", compressed_size);
 					write(client_fd, response, strlen(response));
 					write(client_fd, out, compressed_size);
 				}
 				else
 				{
+					int written = sprintf(response, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %zu", length_of_string);
+					response_ptr += written;
 					int response_body = snprintf(response + response_ptr, sizeof(response) - response_ptr, "\r\n\r\n%s", string_to_return);
 					printf("%s", response);
 					send(client_fd, response, strlen(response), 0);
